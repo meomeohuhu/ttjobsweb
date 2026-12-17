@@ -91,11 +91,8 @@ public class JobController {
                         option("ENTRY", "Entry/Fresher"),
                         option("Junior", "Junior"),
                         option("MID", "Middle"),
-                        option("Mid", "Middle"),
                         option("SENIOR", "Senior"),
-                        option("Senior", "Senior"),
-                        option("LEAD", "Lead"),
-                        option("Lead", "Lead")
+                        option("LEAD", "Lead")
                 ),
                 "locationsFallback", List.of(
                         locationGroup(1, "Hà Nội", List.of("Ba Đình", "Cầu Giấy", "Đống Đa", "Hai Bà Trưng", "Nam Từ Liêm", "Thanh Xuân")),

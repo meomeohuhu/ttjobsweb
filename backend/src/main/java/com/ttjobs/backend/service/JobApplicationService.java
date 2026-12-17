@@ -190,7 +190,7 @@ public class JobApplicationService {
         Optional<JobApplication> existingApplication = jobApplicationRepository.findByUserIdAndJobId(currentUser.getId(), jobId);
         if (existingApplication.isPresent()) {
             JobApplication existing = existingApplication.get();
-            if (WITHDRAWN.equals(normalizeStatus(existing.getStatus()))) {
+            if (existing.getStatus() != null && WITHDRAWN.equalsIgnoreCase(existing.getStatus().trim())) {
                 return reapplyForWithdrawnApplication(existing, currentUser, file, cvId, useProfileCv, useSystemCv, saveToCvList, coverLetter);
             }
             throw new ResponseStatusException(HttpStatus.CONFLICT, "User has already applied for this job");

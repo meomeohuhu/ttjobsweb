@@ -205,8 +205,12 @@ public class RecruiterWorkspaceService {
         if (isBlank(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status is required");
         }
+        String normalized = status.trim().toLowerCase(Locale.ROOT);
+        if (!List.of("reviewing", "shortlisted", "interviewed", "offered", "hired", "rejected").contains(normalized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recruiter cannot set status: " + normalized);
+        }
         return applicationIds.stream()
-                .map(id -> updateApplicationStatusForRecruiter(currentUser, id, status))
+                .map(id -> updateApplicationStatusForRecruiter(currentUser, id, normalized))
                 .map(this::toApplicationDto)
                 .toList();
     }
