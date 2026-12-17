@@ -33,7 +33,10 @@ build/
 
 ### VS Code ###
 .vscode/
-ai-service/
+ai-service/models/
+ai-service/cv-job-matcher/
+ai-service/__pycache__/
+
 
 ### Logs and local dumps ###
 *.log
