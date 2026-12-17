@@ -87,6 +87,8 @@ public class RecruiterWorkspaceService {
     private InterviewScheduleRepository interviewScheduleRepository;
     @Autowired
     private EmailService emailService;
+    @Autowired(required = false)
+    private NotificationService notificationService;
     @Autowired
     private RecruitmentCampaignRepository campaignRepository;
     @Autowired
@@ -297,6 +299,16 @@ public class RecruiterWorkspaceService {
         interview.setStatus(isBlank(request.getStatus()) ? "pending" : request.getStatus());
         InterviewSchedule saved = interviewScheduleRepository.save(interview);
         emailService.sendInterviewCreated(saved.getCandidate(), saved);
+        if (notificationService != null && saved.getCandidate() != null) {
+            notificationService.createNotification(
+                    saved.getCandidate(),
+                    "Lich phong van moi",
+                    "Ban co lich phong van cho vi tri "
+                            + (application.getJob() == null ? "" : application.getJob().getTitle())
+                            + " luc " + saved.getScheduledAt(),
+                    "INTERVIEW_SCHEDULED"
+            );
+        }
         return toInterviewDto(saved);
     }
 

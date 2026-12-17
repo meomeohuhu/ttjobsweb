@@ -4,6 +4,8 @@ import com.ttjobs.backend.entity.Job;
 import com.ttjobs.backend.entity.InterviewSchedule;
 import com.ttjobs.backend.entity.User;
 import jakarta.mail.internet.MimeMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
@@ -13,10 +15,14 @@ import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Service
 public class EmailService {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
+    private static final DateTimeFormatter INTERVIEW_TIME_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private JavaMailSender mailSender;
     private TemplateEngine templateEngine;
@@ -71,11 +77,40 @@ public class EmailService {
         if (candidate == null || interview == null) {
             return;
         }
-        String subject = "TTJobs - Interview scheduled";
-        String body = "Your interview is scheduled at " + interview.getScheduledAt()
-                + ". Location: " + safe(interview.getLocation())
-                + ". Meeting link: " + safe(interview.getMeetingLink()) + ".";
-        sendEmail(candidate.getEmail(), subject, body);
+        String jobTitle = interview.getApplication() != null && interview.getApplication().getJob() != null
+                ? safe(interview.getApplication().getJob().getTitle())
+                : "";
+        String roomUrl = safe(interview.getMeetingLink()).isBlank() && interview.getId() != null
+                ? normalizeBaseUrl(appBaseUrl) + "/interviews/" + interview.getId() + "/room"
+                : safe(interview.getMeetingLink());
+        String scheduledText = interview.getScheduledAt() == null
+                ? ""
+                : interview.getScheduledAt().format(INTERVIEW_TIME_FORMAT);
+
+        String subject = jobTitle.isBlank()
+                ? "TTJobs - Thong bao lich phong van"
+                : "TTJobs - Lich phong van cho vi tri " + jobTitle;
+        StringBuilder body = new StringBuilder();
+        body.append("Chao ").append(safe(candidate.getName()).isBlank() ? "ban" : safe(candidate.getName())).append(",\n\n");
+        body.append("Nha tuyen dung da tao lich phong van cho ban");
+        if (!jobTitle.isBlank()) {
+            body.append(" cho vi tri: ").append(jobTitle);
+        }
+        body.append(".\n");
+        if (!scheduledText.isBlank()) {
+            body.append("- Thoi gian: ").append(scheduledText).append("\n");
+        }
+        if (!safe(interview.getLocation()).isBlank()) {
+            body.append("- Hinh thuc / Dia diem: ").append(safe(interview.getLocation())).append("\n");
+        }
+        if (!roomUrl.isBlank()) {
+            body.append("- Link phong phong van: ").append(roomUrl).append("\n");
+        }
+        if (!safe(interview.getNote()).isBlank()) {
+            body.append("- Ghi chu: ").append(safe(interview.getNote())).append("\n");
+        }
+        body.append("\nChuc ban phong van thanh cong!\nTTJobs");
+        sendEmail(candidate.getEmail(), subject, body.toString());
     }
 
     public void sendJobAlertEmail(User user, List<Job> jobs) {
@@ -119,8 +154,8 @@ public class EmailService {
         message.setText(body);
         try {
             mailSender.send(message);
-        } catch (Exception ignored) {
-            // Keep business flow working even if email provider fails.
+        } catch (Exception ex) {
+            log.warn("Failed to send email to {} (subject={}): {}", to, subject, ex.getMessage());
         }
     }
 
@@ -141,9 +176,17 @@ public class EmailService {
             helper.setSubject(subject);
             helper.setText(html, true);
             mailSender.send(message);
-        } catch (Exception ignored) {
-            // Keep business flow working even if email provider fails.
+        } catch (Exception ex) {
+            log.warn("Failed to send HTML email to {} (subject={}): {}", to, subject, ex.getMessage());
         }
+    }
+
+    private String normalizeBaseUrl(String baseUrl) {
+        String trimmed = safe(baseUrl).trim();
+        if (trimmed.isBlank()) {
+            return "http://localhost:5173";
+        }
+        return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 
     private String safe(String value) {
