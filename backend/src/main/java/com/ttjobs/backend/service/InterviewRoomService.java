@@ -2,12 +2,15 @@ package com.ttjobs.backend.service;
 
 import com.ttjobs.backend.dto.interview.InterviewRoomDTO;
 import com.ttjobs.backend.dto.interview.InterviewSignalRequest;
+import com.ttjobs.backend.entity.CompanyMember;
 import com.ttjobs.backend.entity.InterviewRoom;
 import com.ttjobs.backend.entity.InterviewSchedule;
 import com.ttjobs.backend.entity.User;
+import com.ttjobs.backend.repository.CompanyMemberRepository;
 import com.ttjobs.backend.repository.InterviewRoomRepository;
 import com.ttjobs.backend.repository.InterviewScheduleRepository;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +30,8 @@ public class InterviewRoomService {
     private AuthContextService authContextService;
     @Autowired
     private RealtimeEventPublisher realtimeEventPublisher;
+    @Autowired(required = false)
+    private CompanyMemberRepository companyMemberRepository;
 
     @Transactional
     public synchronized InterviewRoomDTO createRoom(Long interviewId) {
@@ -113,7 +118,7 @@ public class InterviewRoomService {
     }
 
     private void requireParticipant(User user, InterviewSchedule interview) {
-        boolean recruiter = interview.getRecruiter() != null && interview.getRecruiter().getId().equals(user.getId());
+        boolean recruiter = isRecruiterOrCompanyMember(user, interview);
         boolean candidate = interview.getCandidate() != null && interview.getCandidate().getId().equals(user.getId());
         if (!recruiter && !candidate) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot access this interview");
@@ -122,10 +127,29 @@ public class InterviewRoomService {
 
     private void requireRecruiterOrAdmin(User user, InterviewSchedule interview) {
         if (authContextService.isAdmin(user)) return;
-        boolean recruiter = interview.getRecruiter() != null && interview.getRecruiter().getId().equals(user.getId());
-        if (!recruiter) {
+        if (!isRecruiterOrCompanyMember(user, interview)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only recruiter can end this interview room");
         }
+    }
+
+    private boolean isRecruiterOrCompanyMember(User user, InterviewSchedule interview) {
+        if (interview.getRecruiter() != null && interview.getRecruiter().getId().equals(user.getId())) {
+            return true;
+        }
+        if (companyMemberRepository == null || user.getRole() != User.Role.RECRUITER) {
+            return false;
+        }
+        if (interview.getApplication() == null
+                || interview.getApplication().getJob() == null
+                || interview.getApplication().getJob().getCompany() == null) {
+            return false;
+        }
+        Long companyId = interview.getApplication().getJob().getCompany().getId();
+        return companyId != null && companyMemberRepository.existsByCompanyIdAndUserIdAndMemberRoleIn(
+                companyId,
+                user.getId(),
+                List.of(CompanyMember.MemberRole.RECRUITER, CompanyMember.MemberRole.ADMIN)
+        );
     }
 
     private void publish(InterviewRoom room, String type, Long actorId) {
