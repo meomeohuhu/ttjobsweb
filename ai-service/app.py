@@ -297,15 +297,16 @@ def match_jobs(request: JobMatchRequest):
 
     matches = []
     for index, candidate in enumerate(valid_candidates):
-        overlap = token_overlap(query_text, candidate_texts[index])
+        overlap = token_overlap(request.needText, candidate.text)
         score = score_to_percent(scores[index], overlap)
-        reasons = build_match_reasons(query_text, candidate_texts[index], "AI matched normalized job context")
+        reasons = build_match_reasons(request.needText, candidate.text, "AI matched normalized job context")
         if overlap > 0:
             reasons.append("Shared important terms")
         matches.append({
             "jobId": candidate.jobId,
             "score": max(1, min(100, score)),
             "reasons": reasons,
+            "text": candidate.text,
         })
 
     matches.sort(key=lambda item: item["score"], reverse=True)
@@ -336,11 +337,11 @@ def match_candidates(request: CandidateMatchRequest):
 
     matches = []
     for index, candidate in enumerate(valid_candidates):
-        overlap = token_overlap(query_text, candidate_texts[index])
+        overlap = token_overlap(request.jobText, candidate.text)
         matches.append({
             "candidateId": candidate.id,
             "score": score_to_percent(scores[index], overlap),
-            "reasons": build_match_reasons(query_text, candidate_texts[index], "AI matched normalized candidate profile"),
+            "reasons": build_match_reasons(request.jobText, candidate.text, "AI matched normalized candidate profile"),
         })
 
     matches.sort(key=lambda item: item["score"], reverse=True)
@@ -632,15 +633,13 @@ def missing_terms(cv_text: str, job_text: str):
 
 
 def score_to_percent(raw_score: float, overlap: float = 0.0):
-    # E5/SBERT cosine scores are not probabilities. In this domain a relevant
-    # CV-JD pair often lands around 0.40-0.55, so using cosine*100 makes good
-    # matches look artificially weak. Calibrate the useful cosine band to a
-    # 0-100 score, then add a small exact-term signal.
+    # intfloat/multilingual-e5-small cosine scores cluster around 0.76-0.93.
+    # Map 0.76 -> 10 and 0.92 -> 90, then add up to +25 pts for exact token overlap.
     raw = float(raw_score)
-    semantic_percent = ((raw - 0.22) / 0.44) * 100
-    semantic_percent = max(1.0, min(98.0, semantic_percent))
-    overlap_percent = max(0.0, min(100.0, float(overlap) * 100))
-    boosted = semantic_percent + overlap_percent * 0.15
+    semantic_percent = ((raw - 0.76) / 0.16) * 80.0 + 10.0
+    semantic_percent = max(1.0, min(90.0, semantic_percent))
+    overlap_percent = max(0.0, min(100.0, float(overlap) * 100.0))
+    boosted = semantic_percent + overlap_percent * 0.25
     return max(1, min(100, round(boosted)))
 
 

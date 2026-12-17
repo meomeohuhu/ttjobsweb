@@ -111,7 +111,11 @@ public class RecommendationService {
         }
 
         List<AiPredictionDTO> predictions = fetchPredictions(currentUser.getCvText());
-        return findJobsFromPredictions(predictions);
+        List<JobDTO> predictedJobs = findJobsFromPredictions(predictions);
+        if (!predictedJobs.isEmpty() || !predictions.isEmpty()) {
+            return predictedJobs;
+        }
+        return recommendBySemanticCvText(currentUser.getCvText());
     }
 
     public List<JobDTO> recommendByCvText(String cvText) {
@@ -124,7 +128,38 @@ public class RecommendationService {
         }
 
         List<AiPredictionDTO> predictions = fetchPredictions(cvText);
-        return findJobsFromPredictions(predictions);
+        List<JobDTO> predictedJobs = findJobsFromPredictions(predictions);
+        if (!predictedJobs.isEmpty() || !predictions.isEmpty()) {
+            return predictedJobs;
+        }
+        return recommendBySemanticCvText(cvText);
+    }
+
+    private List<JobDTO> recommendBySemanticCvText(String cvText) {
+        Specification<Job> spec = Specification.where(JobSpecifications.activeJobs())
+                .and(JobSpecifications.statusEquals("open"));
+        var page = jobRepository.findAll(
+                spec,
+                PageRequest.of(0, MAX_AI_CANDIDATES, Sort.by(Sort.Direction.DESC, "postedDate"))
+        );
+        if (page == null || page.isEmpty()) {
+            return List.of();
+        }
+        List<Job> candidates = page.getContent();
+        List<AiJobMatchDTO> matches = fetchMatchesByText(cvText, candidates);
+        if (matches.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Job> jobsById = candidates.stream()
+                .collect(Collectors.toMap(Job::getId, Function.identity()));
+        return matches.stream()
+                .map(match -> {
+                    Job job = jobsById.get(match.getJobId());
+                    return job == null ? null : toDto(job, null, match);
+                })
+                .filter(Objects::nonNull)
+                .limit(MAX_JOBS)
+                .collect(Collectors.toList());
     }
 
     public void recordRecommendationInteraction(Long jobId, String eventType) {
@@ -347,6 +382,15 @@ public class RecommendationService {
                 dto.setMatchLabel(aiMatch.getMatchLabel());
                 dto.setMatchConfidence(aiMatch.getMatchConfidence());
             }
+        } else if (aiMatch != null) {
+            List<String> reasons = aiMatch.getReasons() == null ? List.of() : aiMatch.getReasons();
+            dto.setMatchReasons(reasons);
+            dto.setMatchReason(String.join("; ", reasons));
+            if (aiMatch.getScore() != null) {
+                dto.setMatchScore(Math.min(98, Math.max(1, aiMatch.getScore())));
+            }
+            dto.setMatchLabel(aiMatch.getMatchLabel());
+            dto.setMatchConfidence(aiMatch.getMatchConfidence());
         }
         return dto;
     }
@@ -379,10 +423,14 @@ public class RecommendationService {
     }
 
     private List<AiJobMatchDTO> fetchJobNeedMatches(JobNeedPreference preference, List<Job> jobs) {
+        return fetchMatchesByText(buildNeedText(preference), jobs);
+    }
+
+    private List<AiJobMatchDTO> fetchMatchesByText(String queryText, List<Job> jobs) {
         long startedAt = System.currentTimeMillis();
         try {
             AiJobMatchRequest request = new AiJobMatchRequest();
-            request.setNeedText(buildNeedText(preference));
+            request.setNeedText(queryText);
             request.setLimit(MAX_JOBS);
             request.setJobs(jobs.stream()
                     .map(job -> new AiJobCandidateDTO(job.getId(), buildJobText(job)))
@@ -413,9 +461,21 @@ public class RecommendationService {
             List<AiJobMatchDTO> matches,
             Map<Long, Job> jobsById
     ) {
-        return matches.stream()
-                .limit(50)
-                .map(match -> enrichSingleMatch(userId, cvText, match, jobsById.get(match.getJobId())))
+        // Avoid calling /ai/predict-match repeatedly in a loop if the match classifier model is absent (503).
+        List<AiJobMatchDTO> enriched = new ArrayList<>();
+        boolean classifierAvailable = true;
+        for (AiJobMatchDTO match : matches.stream().limit(MAX_JOBS).toList()) {
+            if (classifierAvailable) {
+                AiJobMatchDTO updated = enrichSingleMatch(userId, cvText, match, jobsById.get(match.getJobId()));
+                if (updated.getMatchLabel() == null && jobsById.get(match.getJobId()) != null) {
+                    classifierAvailable = false;
+                }
+                enriched.add(updated);
+            } else {
+                enriched.add(match);
+            }
+        }
+        return enriched.stream()
                 .sorted((first, second) -> Integer.compare(
                         Objects.requireNonNullElse(second.getScore(), 0),
                         Objects.requireNonNullElse(first.getScore(), 0)))

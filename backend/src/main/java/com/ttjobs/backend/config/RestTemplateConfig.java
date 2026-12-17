@@ -10,10 +10,10 @@ public class RestTemplateConfig {
 
     @Bean
     public RestTemplate restTemplate() {
-        // Apply timeouts to avoid blocking threads when AI service is slow.
+        // Apply timeouts to avoid blocking threads indefinitely while allowing CPU AI inference batches.
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
-        factory.setReadTimeout(5000);
+        factory.setReadTimeout(30000);
         return new RestTemplate(factory);
     }
 }
