@@ -45,9 +45,11 @@ except Exception as exc:
     print(f"CV-JD match classifier unavailable: {exc}")
 
 matcher = None
+matcher_is_finetuned = False
 try:
     if os.path.isdir(MATCHER_MODEL_DIR):
         matcher = SentenceTransformer(MATCHER_MODEL_DIR)
+        matcher_is_finetuned = os.path.isfile(os.path.join(MATCHER_MODEL_DIR, "ttjobs_training_metadata.json"))
     else:
         print(f"CV-job matcher unavailable: {MATCHER_MODEL_DIR} not found")
 except Exception as exc:
@@ -633,10 +635,13 @@ def missing_terms(cv_text: str, job_text: str):
 
 
 def score_to_percent(raw_score: float, overlap: float = 0.0):
-    # intfloat/multilingual-e5-small cosine scores cluster around 0.76-0.93.
-    # Map 0.76 -> 10 and 0.92 -> 90, then add up to +25 pts for exact token overlap.
     raw = float(raw_score)
-    semantic_percent = ((raw - 0.76) / 0.16) * 80.0 + 10.0
+    if matcher_is_finetuned:
+        # Fine-tuned Kaggle cv-job-matcher separates unrelated (~0.50) vs strong (~0.82+) pairs cleanly.
+        semantic_percent = ((raw - 0.45) / 0.40) * 82.0 + 8.0
+    else:
+        # Base intfloat/multilingual-e5-small cosine scores cluster tightly in 0.76-0.93.
+        semantic_percent = ((raw - 0.76) / 0.16) * 80.0 + 10.0
     semantic_percent = max(1.0, min(90.0, semantic_percent))
     overlap_percent = max(0.0, min(100.0, float(overlap) * 100.0))
     boosted = semantic_percent + overlap_percent * 0.25
