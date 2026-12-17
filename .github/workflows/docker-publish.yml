@@ -82,3 +82,18 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/ttjobs-frontend:latest
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Build and push AI service image (with trained Kaggle models)
+        if: steps.check.outputs.configured == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ai-service
+          file: ./ai-service/Dockerfile
+          push: true
+          build-args: |
+            INCLUDE_KAGGLE_MODELS=true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/ttjobs-ai:${{ steps.meta.outputs.tag }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/ttjobs-ai:latest
+          cache-from: type=gha,scope=ai
+          cache-to: type=gha,mode=max,scope=ai

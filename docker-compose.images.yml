@@ -112,13 +112,16 @@ services:
       LLM_API_URL: ${LLM_API_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
-    volumes:
-      - ./ai-service/models:/app/models:ro
-      - ./ai-service/cv-job-matcher:/app/cv-job-matcher:ro
+    # Trained Kaggle models are baked into thinhdevpa/ttjobs-ai:1.0.0.
+    # Uncomment only if you want to override with custom local weights on host:
+    # volumes:
+    #   - ./ai-service/models:/app/models:ro
+    #   - ./ai-service/cv-job-matcher:/app/cv-job-matcher:ro
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
       interval: 30s
       timeout: 10s
+      start_period: 30s
       retries: 3
     restart: unless-stopped
     networks:
